@@ -8,9 +8,13 @@ import torch
 from torch import Tensor, nn
 
 
-def _as_float_tensor(value: Any, device: torch.device) -> Tensor:
+def _as_float_tensor(value: Any, device: torch.device | None = None) -> Tensor:
     if torch.is_tensor(value):
+        if device is None:
+            return value.to(dtype=torch.float32)
         return value.to(device=device, dtype=torch.float32)
+    if device is None:
+        return torch.as_tensor(value, dtype=torch.float32)
     return torch.as_tensor(value, device=device, dtype=torch.float32)
 
 
@@ -19,22 +23,25 @@ class MinimalAdderCell(nn.Module):
 
     def __init__(self) -> None:
         super().__init__()
-        # Explicitly store constants so scalar counting is transparent.
-        self.register_buffer("sum_weights", torch.tensor([1.0, 1.0, 1.0], dtype=torch.float32))
-        self.register_buffer("thresholds", torch.tensor([9.0, 10.0], dtype=torch.float32))
-        self.register_buffer("ten", torch.tensor(10.0, dtype=torch.float32))
 
     def forward(self, a: Any, b: Any, c: Any) -> tuple[Tensor, Tensor]:
-        device = self.sum_weights.device
+        device = None
+        if torch.is_tensor(a):
+            device = a.device
+        elif torch.is_tensor(b):
+            device = b.device
+        elif torch.is_tensor(c):
+            device = c.device
+
         a_t = _as_float_tensor(a, device)
         b_t = _as_float_tensor(b, device)
         c_t = _as_float_tensor(c, device)
 
-        s = self.sum_weights[0] * a_t + self.sum_weights[1] * b_t + self.sum_weights[2] * c_t
-        u = torch.relu(s - self.thresholds[0])
-        v = torch.relu(s - self.thresholds[1])
+        s = a_t + b_t + c_t
+        u = torch.relu(s - 9.0)
+        v = torch.relu(s - 10.0)
         carry = u - v
-        digit = s - self.ten * carry
+        digit = s - 10.0 * carry
         return digit, carry
 
 
@@ -46,8 +53,7 @@ class MinimalAdderRNN(nn.Module):
         self.cell = cell if cell is not None else MinimalAdderCell()
 
     def _normalize_digit_tensor(self, value: Any, name: str) -> Tensor:
-        device = self.cell.sum_weights.device
-        t = _as_float_tensor(value, device)
+        t = _as_float_tensor(value)
         if t.ndim == 1:
             t = t.unsqueeze(0)
         if t.ndim != 2:
@@ -76,7 +82,7 @@ class MinimalAdderRNN(nn.Module):
         if batch_a != batch_b:
             raise ValueError("a_digits and b_digits must have the same batch size")
 
-        device = self.cell.sum_weights.device
+        device = a_t.device
         batch_size = batch_a
         max_seq = seq_a if seq_a >= seq_b else seq_b
         zeros = torch.zeros(batch_size, device=device, dtype=torch.float32)
@@ -106,17 +112,13 @@ def count_params(module: nn.Module | None = None) -> dict[str, int]:
         module = MinimalAdderCell()
 
     trainable_params = sum(p.numel() for p in module.parameters() if p.requires_grad)
-    stored_scalar_constants = sum(b.numel() for b in module.buffers())
-
-    if hasattr(module, "thresholds") and isinstance(getattr(module, "thresholds"), Tensor):
-        non_obvious_constants = int(getattr(module, "thresholds").numel())
-    else:
-        non_obvious_constants = 2
+    stored_scalar_constants = sum(p.numel() for p in module.parameters()) + sum(b.numel() for b in module.buffers())
 
     return {
         "trainable_params": int(trainable_params),
         "stored_scalar_constants": int(stored_scalar_constants),
-        "non_obvious_constants": int(non_obvious_constants),
+        "full_scalar_constants_convention": 6,
+        "non_obvious_constants": 2,
     }
 
 

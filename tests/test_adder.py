@@ -105,7 +105,8 @@ def test_torch_rnn_batch_matches_python_reference():
 def test_count_params_reporting():
     counts = count_params(MinimalAdderCell())
     assert counts["trainable_params"] == 0
-    assert counts["stored_scalar_constants"] == 6
+    assert counts["stored_scalar_constants"] == 0
+    assert counts["full_scalar_constants_convention"] == 6
     assert counts["non_obvious_constants"] == 2
 
 
@@ -115,3 +116,33 @@ def test_count_neurons_reporting():
     assert neurons["relu_units"] == 2
     assert neurons["state_units"] == 1
     assert neurons["output_units"] == 2
+
+
+def test_cell_has_zero_stored_state():
+    cell = MinimalAdderCell()
+    assert sum(p.numel() for p in cell.parameters()) == 0
+    assert sum(b.numel() for b in cell.buffers()) == 0
+
+
+def test_fixed_10_digit_numbers_python_and_torch():
+    rng = random.Random(777)
+    n = 5000
+    a_values = []
+    b_values = []
+
+    for _ in range(n):
+        a = str(rng.randint(1, 9)) + "".join(str(rng.randint(0, 9)) for _ in range(9))
+        b = str(rng.randint(1, 9)) + "".join(str(rng.randint(0, 9)) for _ in range(9))
+        a_values.append(a)
+        b_values.append(b)
+
+    for a, b in zip(a_values, b_values):
+        assert int(add_str(a, b)) == int(a) + int(b)
+
+    model = MinimalAdderRNN()
+    a_t = _to_lsd_tensor(a_values)
+    b_t = _to_lsd_tensor(b_values)
+    digits, carry = model(a_t, b_t)
+    got = _from_lsd_tensor(digits, carry)
+    expected = [str(int(a) + int(b)) for a, b in zip(a_values, b_values)]
+    assert got == expected

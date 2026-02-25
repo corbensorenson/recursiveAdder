@@ -7,6 +7,7 @@ This project implements exact base-10 addition of arbitrarily long nonnegative i
 - `minimal_rnn_adder.py`: pure Python reference implementation (`add_str`, `add_int`) using the same equations as the neural cell.
 - `torch_minimal_rnn_adder.py`: PyTorch `MinimalAdderCell` and `MinimalAdderRNN`.
 - `proof.md`: formal correctness argument.
+- `PAPER.md`: full paper-style writeup with proofs, minimality discussion, and replication protocol.
 - `tests/test_adder.py`: exhaustive and stress tests.
 
 ## Core Cell
@@ -41,9 +42,16 @@ pytest -q
    - in this implementation: `0`.
 2. `stored_scalar_constants`:
    - explicit scalar constants stored by the cell.
-   - here: `6` (`[1,1,1]` for sum weights, thresholds `9` and `10`, and scale `10`).
-3. `non_obvious_constants`:
+   - here: `0` (ultra-minimal state: constants are in equations, not stored tensors).
+3. `full_scalar_constants_convention`:
+   - theoretical full scalar count for the equations (`[1,1,1]`, `9`, `10`, and `10` scale).
+   - here: `6`.
+4. `non_obvious_constants`:
    - threshold constants only.
    - here: `2`.
 
 This avoids claiming one convention is uniquely correct while making all counts explicit.
+
+`count_neurons()` reports the structural unit count:
+
+- `input_units=3`, `relu_units=2`, `state_units=1`, `output_units=2`.
