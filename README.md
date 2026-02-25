@@ -8,6 +8,9 @@ This project implements exact base-10 addition of arbitrarily long nonnegative i
 - `torch_minimal_rnn_adder.py`: PyTorch `MinimalAdderCell` and `MinimalAdderRNN`.
 - `proof.md`: formal correctness argument.
 - `PAPER.md`: full paper-style writeup with proofs, minimality discussion, and replication protocol.
+- `scripts/verify_exhaustive.py`: exhaustive fixed-width verification (`--n 3` by default).
+- `scripts/verify_random.py`: seeded random fixed-width verification.
+- `scripts/verify_long.py`: seeded long-sequence stress verification.
 - `tests/test_adder.py`: exhaustive and stress tests.
 
 ## Core Cell
@@ -20,7 +23,7 @@ For one digit pair and carry-in:
 - `carry = u - v`
 - `digit = s - 10*carry`
 
-On integer `s ∈ {0,...,19}`, `carry` is exactly `0` or `1`:
+On integer `s in {0,...,19}`, `carry` is exactly `0` or `1`:
 
 - `0` when `s <= 9`
 - `1` when `s >= 10`
@@ -33,6 +36,14 @@ So `digit = s mod 10`, and recurrence over positions (LSD to MSD) gives exact fu
 pytest -q
 ```
 
+Replication scripts:
+
+```bash
+python scripts/verify_exhaustive.py --n 3
+python scripts/verify_random.py --digits 10 --N 100000 --seed 9090
+python scripts/verify_long.py --digits 5000 --seed 123
+```
+
 ## Parameter Counting Conventions
 
 `count_params()` reports three conventions:
@@ -41,8 +52,8 @@ pytest -q
    - number of learnable parameters (`requires_grad=True`).
    - in this implementation: `0`.
 2. `stored_scalar_constants`:
-   - explicit scalar constants stored by the cell.
-   - here: `0` (ultra-minimal state: constants are in equations, not stored tensors).
+   - serialized scalar tensors in module state (`parameters + buffers`).
+   - here: `0` (ultra-minimal state: constants are literals in equations, not serialized tensors).
 3. `full_scalar_constants_convention`:
    - theoretical full scalar count for the equations (`[1,1,1]`, `9`, `10`, and `10` scale).
    - here: `6`.

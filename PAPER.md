@@ -1,213 +1,190 @@
-# Minimal ReLU Recurrent Networks for Exact Arbitrary-Length Decimal Addition
+# Minimal ReLU Recurrent Networks for Exact Arbitrary-Length Decimal Addition (v2)
 
 ## Abstract
 
-We present a recurrent neural construction that adds two arbitrary-length nonnegative base-10 integers exactly, digit by digit, with no training. The recurrent cell uses two ReLU activations to compute the carry indicator exactly on integer inputs. The full model has zero trainable parameters, zero stored scalar state in the implemented module, one recurrent carry state, and exact correctness for all input lengths by induction. We also provide empirical verification: exhaustive single-step checks, exhaustive 3-digit pair checks (1,000,000 pairs), large random 10-digit checks, and long-sequence tests (5,000 digits). The construction is minimal in a practical sense: one carry state and two ReLUs are sufficient, and a one-ReLU scalar carry module cannot realize the required binary plateau exactly under the same operation class.
+We give a constructive recurrent neural computation for exact addition of two arbitrary-length nonnegative base-10 integers. Each recurrent step processes one digit pair and a one-bit carry state. Carry is computed exactly on integer inputs using two ReLU activations; no training, lookup tables, rounding, modulo, floor, or integer division is used inside the cell. We prove exactness for all input lengths by induction and report reproducible empirical verification: exhaustive single-step checks, exhaustive 3-digit pairs (1,000,000 cases), seeded random 10-digit tests (100,000 cases), and long-sequence stress (5,000 digits). Under a clearly defined admissible class (affine maps + ReLU + one recurrent state), one ReLU is insufficient for the carry plateau, while two ReLUs suffice.
 
 ## 1. Problem Statement
 
-Given decimal strings `A` and `B` (nonnegative integers, arbitrary length), compute `A + B` exactly.
+Given decimal strings \(A\) and \(B\) representing nonnegative integers of arbitrary length, compute \(A+B\) exactly.
 
-Constraints:
+### 1.1 Admissible Computation Model
 
-1. Computation must be implemented as a recurrent neural cell applied across digit positions.
-2. Nonlinearity is ReLU.
-3. The method must work for arbitrary length (not fixed-width).
-4. No lookup table, no per-value branching over digit combinations, and no training dependence.
+The implementation is considered valid if it satisfies all of the following:
 
-Digits are processed from least significant digit (LSD) to most significant digit (MSD), matching grade-school addition.
+1. A fixed recurrent cell is applied from least significant digit (LSD) to most significant digit (MSD).
+2. Inside the cell, only affine operations and ReLU are used.
+3. A length-dependent loop outside the cell is allowed to reuse the same cell across digit positions.
 
-## 2. Model
+Disallowed operations inside the cell:
 
-At step `i`, inputs are:
+1. Digit-dependent case logic (for example, `if a==7 and b==3`).
+2. Lookup tables indexed by \((a,b,c)\) or any equivalent table encoding.
+3. Rounding, floor, modulo, integer division, or float-to-int casting.
 
-- `a_i, b_i in {0,...,9}`
-- carry-in `c_i in {0,1}`
+This definition rules out "calculator table" behavior while keeping a legitimate neural (ReLU-network) recurrent mechanism.
 
-Define:
+## 2. Recurrent Cell
 
-- `s_i = a_i + b_i + c_i` so `s_i in {0,...,19}`
+At step \(i\):
+
+- \(a_i,b_i \in \{0,\dots,9\}\)
+- \(c_i \in \{0,1\}\)
+- \(s_i = a_i + b_i + c_i \in \{0,\dots,19\}\)
 
 Cell equations:
 
-1. `u_i = ReLU(s_i - 9)`
-2. `v_i = ReLU(s_i - 10)`
-3. `c_{i+1} = u_i - v_i`
-4. `d_i = s_i - 10 * c_{i+1}`
+\[
+u_i = \operatorname{ReLU}(s_i - 9), \quad
+v_i = \operatorname{ReLU}(s_i - 10)
+\]
+\[
+c_{i+1} = u_i - v_i, \quad
+d_i = s_i - 10\,c_{i+1}.
+\]
 
-where `d_i` is output digit `i`.
+The emitted digit at position \(i\) is \(d_i\), and \(c_{i+1}\) is the next carry.
 
-## 3. Correctness Proof
+## 3. Correctness
 
-### Lemma 1 (Carry indicator from two ReLUs)
+### Lemma 1 (Two-ReLU carry indicator)
 
-For integer `s`:
+For integer \(s\),
+\[
+\operatorname{ReLU}(s-9)-\operatorname{ReLU}(s-10)=
+\begin{cases}
+0,& s\le 9,\\
+1,& s\ge 10.
+\end{cases}
+\]
 
-`ReLU(s - 9) - ReLU(s - 10) = 0` if `s <= 9`, and `= 1` if `s >= 10`.
+Proof. If \(s\le 9\), both ReLU inputs are nonpositive, so both outputs are 0. If \(s\ge 10\), outputs are \(s-9\) and \(s-10\), so the difference is 1. QED.
 
-Proof:
+### Lemma 2 (Per-step decimal decomposition)
 
-- If `s <= 9`, both arguments are nonpositive, so both ReLUs are `0`.
-- If `s >= 10`, values are `s-9` and `s-10`, and their difference is `1`.
+For \(s_i \in \{0,\dots,19\}\),
+\[
+c_{i+1} = \left\lfloor \frac{s_i}{10} \right\rfloor, \quad
+d_i = s_i \bmod 10.
+\]
 
-Therefore the expression is exactly `1[s >= 10]`. QED.
+Proof. By Lemma 1, \(c_{i+1}=1[s_i\ge 10]=\lfloor s_i/10 \rfloor\) on \(\{0,\dots,19\}\). Then \(d_i=s_i-10c_{i+1}=s_i \bmod 10\). QED.
 
-### Lemma 2 (Per-step decimal addition)
+### Theorem 1 (Exact arbitrary-length addition)
 
-For `s_i in {0,...,19}`, `c_{i+1} = floor(s_i / 10)` and `d_i = s_i mod 10`.
+Let
+\[
+D_n=\sum_{k=0}^{n-1} d_k 10^k.
+\]
+For all \(n\ge 0\):
+\[
+(A \bmod 10^n) + (B \bmod 10^n) = D_n + 10^n c_n.
+\]
+Therefore, after processing all digits and appending final carry if \(c_n=1\), the output equals \(A+B\).
 
-Proof:
+Proof. By induction on \(n\). Base case \(n=0\) is immediate. For the step \(n\to n+1\), write:
+\[
+A \bmod 10^{n+1} = (A \bmod 10^n) + a_n 10^n,\quad
+B \bmod 10^{n+1} = (B \bmod 10^n) + b_n 10^n.
+\]
+Apply Lemma 2 to \(a_n+b_n+c_n=d_n+10c_{n+1}\), substitute the induction hypothesis, and regroup. QED.
 
-- By Lemma 1, `c_{i+1}` is exactly the threshold indicator at `10`, which equals `floor(s_i/10)` for `s_i in {0,...,19}`.
-- Then `d_i = s_i - 10 * floor(s_i/10) = s_i mod 10`. QED.
-
-### Theorem 1 (Arbitrary-length exactness)
-
-Let `D_n = sum_{k=0}^{n-1} d_k * 10^k` be output digits after `n` steps.
-For all `n`, invariant:
-
-`(A mod 10^n) + (B mod 10^n) = D_n + 10^n * c_n`.
-
-Proof by induction on `n`:
-
-- Base `n=0`: both sides are `0`.
-- Step `n -> n+1`: expand `A mod 10^(n+1)` and `B mod 10^(n+1)` into lower part plus digit `n`; apply Lemma 2 to relation `a_n + b_n + c_n = d_n + 10*c_{n+1}`; substitute induction hypothesis; regroup.
-
-Thus invariant holds for all `n`. After final processed digit, appending final carry when `c_n=1` yields exact `A+B`. QED.
-
-## 4. Minimality Discussion (Without “Calculator” Shortcuts)
-
-We define the admissible cell class as affine operations, ReLU activations, and recurrent state update, with no digit-combination lookup.
+## 4. Minimality Under the Admissible Class
 
 ### 4.1 State lower bound
 
-At least one bit of state is necessary for exact streaming addition from LSD to MSD, because unresolved overflow from position `i` changes position `i+1`. The carry bit is sufficient and necessary.
+Any streaming LSD->MSD adder requires at least one bit of recurrent state to propagate overflow information. The carry bit is both necessary and sufficient.
 
-### 4.2 ReLU lower bound for exact carry plateau
+### 4.2 One-ReLU insufficiency for exact carry plateau
 
-Required carry map over `s in {0,...,19}`:
+Consider the scalar one-hidden-unit ReLU family:
+\[
+g(s)=\alpha\,\operatorname{ReLU}(\beta s+\gamma)+\delta.
+\]
+This family is continuous and piecewise-linear with at most one kink.
 
-- `0` on `0..9`
-- `1` on `10..19`
+Required carry behavior in our admissible class (no discretization operators) is plateau behavior on intervals:
 
-Consider any one-hidden-unit scalar ReLU form for carry:
+- \(g(s)=0\) for all \(s\in[0,9]\)
+- \(g(s)=1\) for all \(s\in[10,19]\)
 
-`g(s) = alpha * ReLU(beta*s + gamma) + delta`.
+A continuous one-kink function cannot be constant with value 0 on one interval and constant with value 1 on a disjoint interval without a discontinuous jump. Therefore one ReLU is insufficient for this carry map in the admissible class. Two ReLUs are sufficient by Lemma 1.
 
-This is continuous piecewise-linear with at most one kink. To match `0` on all `0..9`, slope on that interval must be `0` and value `0`. To match `1` on all `10..19`, slope on that interval must also be `0` and value `1`. A continuous one-kink function cannot have two distinct flat plateaus separated by a jump discontinuity; with continuity, equal slopes `0` imply no jump. Contradiction.
+Remark on domain: the algorithm is used on integer \(s\), but excluding rounding/quantization prevents exploiting discrete-only discontinuous tricks.
 
-Hence one ReLU hidden unit is insufficient for exact carry plateau in this class. Two ReLUs (our construction) are sufficient.
+## 5. Parameter/State Accounting
 
-## 5. Implemented System
-
-Repository files:
-
-- `/Users/corbensorenson/Documents/recursiveAdder/minimal_rnn_adder.py`
-- `/Users/corbensorenson/Documents/recursiveAdder/torch_minimal_rnn_adder.py`
-- `/Users/corbensorenson/Documents/recursiveAdder/tests/test_adder.py`
-- `/Users/corbensorenson/Documents/recursiveAdder/proof.md`
-
-Current count reports:
+From `count_params()` and `count_neurons()` in this repository:
 
 - `trainable_params = 0`
-- `stored_scalar_constants = 0` (no module parameters/buffers)
-- `full_scalar_constants_convention = 6` (three sum weights, two thresholds, one scale)
-- `non_obvious_constants = 2` (thresholds only)
+- `serialized_module_scalars = 0` in effect, reported as `stored_scalar_constants = 0`
+  - meaning: zero parameters and zero buffers in `state_dict`
+  - this does **not** mean the mathematical computation has no constants
+- `full_scalar_constants_convention = 6`
+  - three unit coefficients for forming \(s\), thresholds \(9,10\), and scale \(10\)
+- `non_obvious_constants = 2` (thresholds \(9,10\))
 - neuron structure: `input_units=3`, `relu_units=2`, `state_units=1`, `output_units=2`
 
-## 6. Empirical Results
+This separates serialization accounting from mathematical-constant accounting.
 
-All results below were produced from this repository on CPU.
+## 6. Empirical Verification
 
-1. Unit and integration suite:
-   - command: `pytest -q`
-   - outcome: `10 passed`
-2. Exhaustive whole-number verification (`n=3`, with leading zeros):
-   - pure Python: `1,000,000 / 1,000,000` correct
-   - torch recurrent model: `1,000,000 / 1,000,000` correct
-3. Random fixed-width verification (10-digit numbers):
-   - pure Python: `100,000 / 100,000` correct
-   - torch recurrent model: `100,000 / 100,000` correct
-4. Long-sequence test:
-   - random 5,000-digit plus 5,000-digit addition vs Python big-int oracle: pass
+All numbers below were produced from this repository on CPU:
 
-These are consistency checks; formal arbitrary-length correctness follows from Theorem 1.
+1. `pytest -q`: `10 passed`.
+2. Exhaustive single-step \((a,b,c)\in\{0,\dots,9\}\times\{0,\dots,9\}\times\{0,1\}\): `200/200`.
+3. Exhaustive 3-digit whole-number pairs (leading zeros included):
+   - Pure Python: `1,000,000 / 1,000,000`.
+   - Torch recurrent model: `1,000,000 / 1,000,000`.
+4. Seeded random 10-digit pairs (`seed=9090`, `N=100000`):
+   - Pure Python: `100,000 / 100,000`.
+   - Torch recurrent model: `100,000 / 100,000`.
+5. Long stress (`digits=5000`, seeded): pass against Python big-int oracle.
 
-## 7. Reproducibility Protocol
+These experiments support implementation fidelity; formal arbitrary-length exactness is given by Theorem 1.
 
-### 7.1 Environment
+## 7. Reproducibility
 
-- Python 3.9+ recommended
-- PyTorch and pytest installed
+### 7.1 Repository Layout
 
-### 7.2 Commands
+- `minimal_rnn_adder.py`
+- `torch_minimal_rnn_adder.py`
+- `tests/test_adder.py`
+- `proof.md`
+- `scripts/verify_exhaustive.py`
+- `scripts/verify_random.py`
+- `scripts/verify_long.py`
 
-Run all tests:
+### 7.2 Environment
+
+Observed run environment:
+
+- Python `3.9.7`
+- PyTorch `2.7.1`
+- pytest `8.3.5`
+
+### 7.3 Commands
 
 ```bash
-cd /Users/corbensorenson/Documents/recursiveAdder
 pytest -q
+python scripts/verify_exhaustive.py --n 3
+python scripts/verify_random.py --digits 10 --N 100000 --seed 9090
+python scripts/verify_long.py --digits 5000 --seed 123
 ```
 
-Print parameter and neuron counts:
+Each script is deterministic under the provided seed arguments.
 
-```bash
-python - <<'PY'
-from torch_minimal_rnn_adder import count_params, count_neurons
-print(count_params())
-print(count_neurons())
-PY
-```
+## 8. Numerical Note
 
-Re-run exhaustive 3-digit and random 10-digit verification:
+The proof is symbolic and independent of floating-point idiosyncrasies. Empirically, `float32` is sufficient here because all intermediate values stay within small exactly representable integers in the tested regime.
 
-```bash
-python - <<'PY'
-from random import Random
-import torch
-from minimal_rnn_adder import add_str
-from torch_minimal_rnn_adder import MinimalAdderRNN
+## 9. Conclusion
 
-n = 3
-limit = 10 ** n
-model = MinimalAdderRNN()
+Within the admissible class (affine + ReLU cell, one recurrent state, no lookup/discretization shortcuts), a two-ReLU carry module with one carry state achieves exact arbitrary-length decimal addition with:
 
-# Exhaustive n=3: pure Python
-for a in range(limit):
-    sa = f"{a:03d}"
-    for b in range(limit):
-        sb = f"{b:03d}"
-        assert add_str(sa, sb) == str(a + b)
+- zero trainable parameters,
+- zero serialized module scalars,
+- formal correctness proof,
+- reproducible empirical validation.
 
-# Exhaustive n=3: torch
-b_vals = list(range(limit))
-b_t = torch.tensor([[ord(ch)-48 for ch in f"{b:03d}"[::-1]] for b in b_vals], dtype=torch.float32)
-for a in range(limit):
-    a_t = torch.tensor([[ord(ch)-48 for ch in f"{a:03d}"[::-1]] for _ in range(limit)], dtype=torch.float32)
-    digits, carry = model(a_t, b_t)
-    for i, b in enumerate(b_vals):
-        out = ''.join(reversed([str(int(x)) for x in digits[i].tolist()] + (['1'] if int(carry[i].item()) == 1 else []))).lstrip('0') or '0'
-        assert out == str(a + b)
-
-# Random 10-digit checks
-rng = Random(9090)
-N = 100_000
-for _ in range(N):
-    a = str(rng.randint(1, 9)) + ''.join(str(rng.randint(0, 9)) for _ in range(9))
-    b = str(rng.randint(1, 9)) + ''.join(str(rng.randint(0, 9)) for _ in range(9))
-    assert add_str(a, b) == str(int(a) + int(b))
-PY
-```
-
-If these commands pass, replication is complete.
-
-## 8. Conclusion
-
-A two-ReLU recurrent cell with one carry state is sufficient for exact arbitrary-length decimal addition and, under the stated operation constraints, is at the practical minimum:
-
-- no trainable parameters,
-- zero stored module state,
-- exactness guaranteed by proof,
-- broad empirical validation.
-
-This is a neural recurrent mechanism, not a lookup-table calculator, while still reaching exact arithmetic behavior.
+This is a minimal neural recurrent adder in a precise, non-calculator sense.
